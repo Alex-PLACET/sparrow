@@ -294,6 +294,74 @@ namespace sparrow
             CHECK(arr[0].value().contains(make_nullable<std::string>("Meet the Parents")));
         }
 
+        TEST_CASE("mutable references preserve lookup and iteration after replacement")
+        {
+            map_array arr = test::make_map_array();
+            auto saved = arr[1].value();
+            auto copied = saved;
+            auto moved = std::move(copied);
+            CHECK(saved == moved);
+            CHECK(saved == static_cast<map_value>(moved));
+            CHECK_FALSE(saved.empty());
+            CHECK_NULLABLE_VARIANT_EQ(saved[std::string("Dark Knight")], 8);
+            CHECK_FALSE(saved.at(std::string("Meet the Parents")).has_value());
+            CHECK_THROWS_AS(saved.at(std::string("Joker")), std::out_of_range);
+            CHECK_THROWS_AS(saved[std::string("Joker")], std::out_of_range);
+            CHECK(saved.find(std::string("Joker")) == saved.end());
+            CHECK_EQ(saved.cend() - saved.cbegin(), 3);
+            CHECK_NULLABLE_VARIANT_EQ(saved.cbegin()->first, std::string_view("Dark Knight"));
+            CHECK_NULLABLE_VARIANT_EQ((saved.cend() - 1)->first, std::string_view("Superman"));
+
+            auto reverse = saved.rbegin();
+            for (const std::string_view key : {"Superman", "Meet the Parents", "Dark Knight"})
+            {
+                REQUIRE(reverse != saved.rend());
+                CHECK_NULLABLE_VARIANT_EQ(reverse->first, key);
+                ++reverse;
+            }
+            CHECK(reverse == saved.rend());
+            CHECK_NULLABLE_VARIANT_EQ(saved.crbegin()->first, std::string_view("Superman"));
+            CHECK_NULLABLE_VARIANT_EQ((saved.crend() - 1)->first, std::string_view("Dark Knight"));
+
+            auto replacement = arr[0].value();
+            saved = replacement;
+            CHECK(saved == replacement);
+            CHECK_EQ(moved.size(), 1);
+            CHECK_NULLABLE_VARIANT_EQ(moved.at(std::string("Dark Knight")), 10);
+            moved = saved;  // Both references address the same element.
+            saved = map_value{};
+            CHECK(moved.empty());
+            CHECK(moved.begin() == moved.end());
+            CHECK(moved.crbegin() == moved.crend());
+            CHECK_FALSE(saved == replacement);
+            saved = std::move(replacement);
+            CHECK_NULLABLE_VARIANT_EQ(saved.at(std::string("Dark Knight")), 10);
+            CHECK_NULLABLE_VARIANT_EQ(arr[0].value().at(std::string("Dark Knight")), 10);
+        }
+
+        TEST_CASE("cleared maps retain their schema and accept new entries")
+        {
+            map_array arr = test::make_map_array();
+            const map_array source = test::make_map_array();
+            const auto next = arr.erase(arr.cbegin(), arr.cend());
+            CHECK(next == arr.end());
+            CHECK(arr.empty());
+            CHECK_EQ(arr.raw_keys_array()->get_arrow_proxy().length(), 0);
+            CHECK_EQ(arr.raw_items_array()->get_arrow_proxy().length(), 0);
+            arr.push_back(source[1]);
+            REQUIRE_EQ(arr.size(), 1);
+            CHECK_NULLABLE_VARIANT_EQ(arr[0].value().at(std::string("Superman")), 5);
+            arr.resize(3, source[0]);
+            REQUIRE_EQ(arr.size(), 3);
+            CHECK_NULLABLE_VARIANT_EQ(arr[1].value().at(std::string("Dark Knight")), 10);
+            CHECK_NULLABLE_VARIANT_EQ(arr[2].value().at(std::string("Dark Knight")), 10);
+            arr.resize(0, source[0]);
+            CHECK(arr.empty());
+            arr.push_back(source[0]);
+            REQUIRE_EQ(arr.size(), 1);
+            CHECK_NULLABLE_VARIANT_EQ(arr[0].value().at(std::string("Dark Knight")), 10);
+        }
+
         TEST_CASE("in-place element assignment edge cases")
         {
             SUBCASE("rejects mutations of sliced arrays")
@@ -358,6 +426,15 @@ namespace sparrow
                 {
                     map_array donor(
                         array(string_array(std::vector<std::string>{"b", "a"})),
+                        array(primitive_array<int>(std::vector<int>{1, 2})),
+                        map_array::offset_from_sizes(std::vector<std::size_t>{2})
+                    );
+                    CHECK_THROWS_AS(arr[0] = donor[0], std::invalid_argument);
+                }
+                SUBCASE("replacement contains duplicate keys")
+                {
+                    map_array donor(
+                        array(string_array(std::vector<std::string>{"a", "a"})),
                         array(primitive_array<int>(std::vector<int>{1, 2})),
                         map_array::offset_from_sizes(std::vector<std::size_t>{2})
                     );
