@@ -1039,6 +1039,51 @@ namespace sparrow
                 CHECK_FALSE(saved.has_value());
             }
 
+            SUBCASE("comparisons and boolean conversion track assignments through other proxies")
+            {
+                auto first = uarr[0];
+                auto second = uarr[1];
+                const array_traits::value_type owned{make_nullable(std::int32_t(23))};
+                first = owned;
+                second = static_cast<array_traits::const_reference>(first);
+                CHECK(static_cast<bool>(first));
+                CHECK(first == second);
+                CHECK_NULLABLE_VARIANT_EQ(static_cast<array_traits::const_reference>(second), std::int32_t(23));
+
+                second = make_nullable(std::int32_t(0), false);
+                CHECK_FALSE(static_cast<bool>(second));
+                CHECK_FALSE(first == second);
+                const auto& null_reference = second;
+                first = null_reference;
+                CHECK(first == second);
+                CHECK_FALSE(static_cast<bool>(first));
+                first = owned;
+                CHECK_FALSE(first == second);
+                CHECK_NULLABLE_VARIANT_EQ(static_cast<array_traits::const_reference>(first), std::int32_t(23));
+            }
+
+            SUBCASE("null children survive clearing and repopulating the union")
+            {
+                uarr[0] = array_traits::value_type{};
+                CHECK_FALSE(uarr[0].has_value());
+                const auto erased = uarr.erase(uarr.cbegin(), uarr.cend());
+                CHECK(erased == uarr.end());
+                CHECK(uarr.empty());
+                uarr.push_back(array_traits::value_type{});
+                REQUIRE_EQ(uarr.size(), 1);
+                CHECK_FALSE(uarr[0].has_value());
+                const auto null_reference = std::as_const(uarr)[0];
+                uarr.resize(3, null_reference);
+                REQUIRE_EQ(uarr.size(), 3);
+                CHECK_FALSE(uarr[0].has_value());
+                CHECK_FALSE(uarr[1].has_value());
+                CHECK_FALSE(uarr[2].has_value());
+                uarr[1] = make_nullable(std::int32_t(17));
+                CHECK_NULLABLE_VARIANT_EQ(static_cast<array_traits::const_reference>(uarr[1]), std::int32_t(17));
+                CHECK_FALSE(uarr[0].has_value());
+                CHECK_FALSE(uarr[2].has_value());
+            }
+
             SUBCASE("borrowed and sliced arrays reject assignment without changing their owner")
             {
                 const U original = uarr;
