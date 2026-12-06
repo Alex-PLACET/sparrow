@@ -1062,7 +1062,7 @@ namespace sparrow
                 CHECK_EQ(proxy.children()[0].name().value(), first_name);
                 CHECK_EQ(proxy.children()[1].name().value(), second_name);
                 REQUIRE(proxy.metadata().has_value());
-                CHECK(std::ranges::equal(*proxy.metadata(), *metadata_sample_opt));
+                test_metadata(metadata_sample, *proxy.metadata());
             }
 
 #if defined(__cpp_lib_format)
